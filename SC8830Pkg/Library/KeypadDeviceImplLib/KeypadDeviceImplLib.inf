@@ -17,5 +17,11 @@
 
 [LibraryClasses]
   KeypadDeviceHelperLib
+  SprdGpioLib
+  DebugLib
   TimerLib
   IoLib
+  UefiBootServicesTableLib
+
+[Protocols]
+  gEfiGraphicsOutputProtocolGuid

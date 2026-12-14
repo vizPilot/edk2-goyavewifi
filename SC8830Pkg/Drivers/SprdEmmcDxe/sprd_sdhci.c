@@ -25,8 +25,8 @@ static struct sdio_base_info sdio_ctrl_info[1] = {
 	BIT_AP_APB_EMMC_EB,
 	REG_AP_APB_APB_RST,
 	BIT_AP_APB_EMMC_SOFT_RST,
-	REG_AON_APB_CGM_CLK_TOP_REG1,
-	BIT_EMMC_SLOT_SEL,
+	0,
+	0,
 	"vddgen0",
 	"vddemmccore",
 	0x3434b760,
@@ -101,11 +101,14 @@ static int sdhci_transfer_data(struct sdhci_host *host, struct mmc_data *data,
 	 * Maybe 'timeout = 1000000' is okay, but someone change it to
 	 * '90000000'. It's better if he or she can tell us what happend?
 	 */
-	timeout = 90000000;
+	timeout = 1000000; /* x10us = 10 s */
 	rdy = SDHCI_INT_SPACE_AVAIL | SDHCI_INT_DATA_AVAIL;
 	mask = SDHCI_DATA_AVAILABLE | SDHCI_SPACE_AVAILABLE;
 
 	do {
+		/* the 'continue' below skipped the bottom timeout: never loop forever */
+		if (timeout-- == 0)
+			return -1;
 		stat = sdhci_readl(host, SDHCI_INT_STATUS);
 		if (stat & SDHCI_INT_ERROR) {
 			printf("%s: Error detected in status(0x%X)!\n",
@@ -233,7 +236,7 @@ static int sdhci_send_command(struct mmc *mmc, struct mmc_cmd *cmd,
 		else
 			start_addr = (unsigned long)data->src;
 
-		if ((host->quirks & SDHCI_QUIRK_32BIT_DMA_ADDR) &&
+		if (0 && (host->quirks & SDHCI_QUIRK_32BIT_DMA_ADDR) &&
 		    (start_addr & 0x7) != 0x0) {
 			is_aligned = 0;
 			start_addr = (unsigned long)aligned_buffer;
@@ -257,17 +260,12 @@ static int sdhci_send_command(struct mmc *mmc, struct mmc_cmd *cmd,
 		 * controller version 4.10. If we want to support other cases,
 		 * these codes must be changed.
 		 */
-		sdhci_writel(host, (u32) (((u64) start_addr) & 0xFFFFFFFF),
-			     SDHCI_DMA_ADDRESS_LOW);
-		sdhci_writel(host, (u32) (((u64)start_addr >> 32) & 0xFFFFFFFF),
-			     SDHCI_DMA_ADDRESS_HIGH);
-
-		mode |= SDHCI_TRNS_DMA;
+		/* PIO mode: no DMA address, no TRNS_DMA bit (see sdhci_transfer_data) */
 		sdhci_writew(host,
 			     SDHCI_MAKE_BLKSZ(SDHCI_DEFAULT_BOUNDARY_ARG,
 			     data->blocksize),
 			     SDHCI_BLOCK_SIZE);
-		sdhci_writel(host, data->blocks, SDHCI_BLOCK_COUNT);
+		sdhci_writew(host, data->blocks, 0x06); /* SDHCI v3: 16-bit block count @0x06 (0x00 is the SDMA address) */
 		ultemp = mode | (SDHCI_MAKE_CMD(cmd->cmdidx, flags) << 16);
 	} else {
 		ultemp = SDHCI_DEFAULT_TR_MODE;
@@ -278,7 +276,8 @@ static int sdhci_send_command(struct mmc *mmc, struct mmc_cmd *cmd,
 
 /* flush cache operation is different between X86 and ARM */
 #ifndef CONFIG_X86
-	flush_cache(start_addr, trans_bytes);
+	if (0)
+		flush_cache(start_addr, trans_bytes);
 #else
 	if (!data)
 		flush_dcache_range((unsigned long)start_addr,
@@ -445,7 +444,7 @@ int sdhci_send_command_backstage(struct mmc *mmc, struct mmc_cmd *cmd,
 			     SDHCI_MAKE_BLKSZ(SDHCI_DEFAULT_BOUNDARY_ARG,
 			     data->blocksize),
 			     SDHCI_BLOCK_SIZE);
-		sdhci_writel(host, data->blocks, SDHCI_BLOCK_COUNT);
+		sdhci_writew(host, data->blocks, 0x06); /* SDHCI v3: 16-bit block count @0x06 (0x00 is the SDMA address) */
 		ultemp = mode | (SDHCI_MAKE_CMD(cmd->cmdidx, flags) << 16);
 	} else {
 		ultemp = SDHCI_DEFAULT_TR_MODE;
@@ -747,9 +746,7 @@ int sdhci_init(struct mmc *mmc)
 	 * version 4.10.
 	 * If we want to support other case, these codes must be changed.
 	 */
-	temp = sdhci_readl(host, SDHCI_HOST_CONTROL_REG2);
-	temp |= SDHCI_64BIT_ADDR_EN;
-	sdhci_writel(host, temp, SDHCI_HOST_CONTROL_REG2);
+	/* SC8830 is SDHCI v3: do not enable 64-bit addressing */
 
 	/* Enable only interrupts served by the SD controller */
 	sdhci_writel(host, SDHCI_INT_DATA_MASK | SDHCI_INT_CMD_MASK,
@@ -795,11 +792,6 @@ int add_sdhci(struct sdhci_host *host, u32 max_clk, u32 min_clk)
 	 */
 	caps |= SDHCI_CAN_VDD_300;
 
-	if (!(caps & SDHCI_CAN_DO_SDMA)) {
-		printf("%s: Your controller doesn't support SDMA!!\n",
-		       __func__);
-		return -1;
-	}
 
 	if (max_clk) {
 		host->cfg.f_max = max_clk;

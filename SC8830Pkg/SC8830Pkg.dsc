@@ -78,6 +78,7 @@
   # SoC Libraries
   KeypadDeviceHelperLib|SC8830Pkg/Library/KeypadDeviceHelperLib/KeypadDeviceHelperLib.inf
   KeypadDeviceImplLib|SC8830Pkg/Library/KeypadDeviceImplLib/KeypadDeviceImplLib.inf
+  SprdGpioLib|SC8830Pkg/Library/SprdGpioLib/SprdGpioLib.inf
 
   # SimpleFbDxe
   FrameBufferBltLib|SC8830Pkg/Library/FrameBufferBltLib/FrameBufferBltLib.inf
@@ -131,8 +132,11 @@
   gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase|0x12002000
 
   gArmTokenSpaceGuid.PcdArmArchTimerFreqInHz|26000000
-  gArmTokenSpaceGuid.PcdArmArchTimerIntrNum|18
-  gArmTokenSpaceGuid.PcdArmArchTimerVirtIntrNum|19
+  # Cortex-A7 architectural timer PPIs (GIC INTIDs). 18/19 are NOT valid timer interrupts.
+  gArmTokenSpaceGuid.PcdArmArchTimerSecIntrNum|29
+  gArmTokenSpaceGuid.PcdArmArchTimerIntrNum|30
+  gArmTokenSpaceGuid.PcdArmArchTimerVirtIntrNum|27
+  gArmTokenSpaceGuid.PcdArmArchTimerHypIntrNum|26
 
   # Timers
   gEmbeddedTokenSpaceGuid.PcdTimerPeriod|100000

@@ -141,7 +141,7 @@ MMCHSReadBlocks(
   RC     = mmc_bread(Instance->MmcDev, (UINT64)Lba, BufferSize/BlockSize, Buffer);
   gBS->RestoreTPL(OldTpl);
 
-  if (RC != 0)
+  if (RC == (UINT64)(BufferSize / BlockSize))
     return EFI_SUCCESS;
   else
     return EFI_DEVICE_ERROR;
@@ -198,7 +198,7 @@ MMCHSWriteBlocks(
   RC     = mmc_bwrite(Instance->MmcDev, (UINT64)Lba, BufferSize/BlockSize, Buffer);
   gBS->RestoreTPL(OldTpl);
 
-  if (RC != 0)
+  if (RC == (BufferSize / BlockSize))
     return EFI_SUCCESS;
   else
     return EFI_DEVICE_ERROR;

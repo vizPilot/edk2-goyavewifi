@@ -227,6 +227,8 @@
   ArmGenericTimerCounterLib|ArmPkg/Library/ArmGenericTimerPhyCounterLib/ArmGenericTimerPhyCounterLib.inf
 
 [BuildOptions]
+  # GCC 15 defaults to C23, which breaks this old LK/U-Boot derived code (bool keyword, () == (void), ...)
+  GCC:*_*_*_CC_FLAGS = -std=gnu11
   RVCT:RELEASE_*_*_CC_FLAGS  = -DMDEPKG_NDEBUG
   GCC:RELEASE_*_*_CC_FLAGS  = -DMDEPKG_NDEBUG
 

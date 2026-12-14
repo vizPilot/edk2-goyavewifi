@@ -1,7 +1,7 @@
 Attempt to create a minimal EDK2 for Samsung Galaxy Tab E 7.0 WIFI (SM-T113NU) but should work on SM-T116 (3G variant)
 
 ## Status
-Boots to UEFI Shell but buttons, eMMC, USB and delay are not working.
+Boots to UEFI Shell. See CHANGES.md for the latest fixes (physical MMIO addresses, timer IRQs, keypad, eMMC). USB host is still not implemented.
 
 ## WARNING
 this EDK2 does working only on DEBUG target for now because if you compile on the RELEASE target you have a bug that causes a data abort exception to appear.

@@ -35,10 +35,13 @@ typedef unsigned short ushort;
 typedef unsigned long ulong;
 typedef UINTN size_t;
 typedef EFI_PHYSICAL_ADDRESS uintptr_t;
+/* C23 (GCC 15 default) makes bool/true/false keywords */
+#if !defined(__STDC_VERSION__) || (__STDC_VERSION__ <= 201710L)
 typedef BOOLEAN bool;
 
 #define true TRUE
 #define false FALSE
+#endif
 
 #define memcpy(s1, s2, n) CopyMem((s1), (s2), (n))
 #define memmove(s1, s2, n) CopyMem((s1), (s2), (n))

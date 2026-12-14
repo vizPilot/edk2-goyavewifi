@@ -68,7 +68,7 @@ enum gpio_die {
 #define GPIO_MAX_PIN_NUM            271
 #define GPIO_MAX_REC_NUM            10
 
-#define SCI_IOMAP_BASE	0xF5000000
+#define SCI_IOMAP_BASE	0x00000000  /* was 0xF5000000 (Linux virtual); unused, use *_PHYS */
 #define SCI_IOMAP(x)	(SCI_IOMAP_BASE + (x))
 #define SPRD_ADI_BASE			SCI_IOMAP(0x1f0000)
 #define SPRD_ADI_PHYS			0X40030000

@@ -18,7 +18,7 @@
   gEmbeddedTokenSpaceGuid.PcdPrePiStackBase|0x80C00000
   gEmbeddedTokenSpaceGuid.PcdPrePiStackSize|0x00040000      # 256K stack
   gSC8830PkgTokenSpaceGuid.PcdUefiMemPoolBase|0x80D00000         # DXE Heap base address
-  gSC8830PkgTokenSpaceGuid.PcdUefiMemPoolSize|0x0F3B0000         # UefiMemorySize, DXE heap size
+  gSC8830PkgTokenSpaceGuid.PcdUefiMemPoolSize|0x06B00000         # DXE heap: must end before SMEM @0x87800000
   gArmTokenSpaceGuid.PcdCpuVectorBaseAddress|0x80C40000
 
   # Framebuffer (1024x600)
@@ -30,12 +30,12 @@
   gSC8830PkgTokenSpaceGuid.PcdMipiFrameBufferPixelBpp|16
 
   # SPRD GPIO
-  gSC8830PkgTokenSpaceGuid.GpioBase|0xf5224000
+  gSC8830PkgTokenSpaceGuid.GpioBase|0x40280000
 
   # Timer
-  gSC8830PkgTokenSpaceGuid.PcdTimerBase|0xf5204000
+  gSC8830PkgTokenSpaceGuid.PcdTimerBase|0x40230000
 
   # SPRD eMMC/SD card
-  gSC8830PkgTokenSpaceGuid.PcdSdhciAddressPart1|0xF511C000
-  gSC8830PkgTokenSpaceGuid.PcdSdhciAddressPart2|0xF5117000
-  gSC8830PkgTokenSpaceGuid.PcdSdhciAddressPart3|0xF5118000
+  gSC8830PkgTokenSpaceGuid.PcdSdhciAddressPart1|0x20600000
+  gSC8830PkgTokenSpaceGuid.PcdSdhciAddressPart2|0x20300000
+  gSC8830PkgTokenSpaceGuid.PcdSdhciAddressPart3|0x20400000

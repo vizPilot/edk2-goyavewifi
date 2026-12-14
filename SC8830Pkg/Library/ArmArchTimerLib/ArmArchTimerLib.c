@@ -1,10 +1,20 @@
 /** @file
-  Generic ARM implementation of TimerLib.h
+  TimerLib for the Spreadtrum SC8830 (Shark) SoC.
 
-  Copyright (c) 2011 - 2021, Arm Limited. All rights reserved.<BR>
+  The original generic ARM implementation busy-waits on the Cortex-A7
+  architectural counter.  On this SoC the counter is not guaranteed to be
+  running when the Samsung bootloader hands over control, and when it is not,
+  every MicroSecondDelay() call hangs forever (this is what froze the eMMC
+  and SDHCI code, which delay all the time).
+
+  This version:
+    1. Uses the ARM architectural counter only if it is proven to tick.
+    2. Otherwise falls back to a busy loop that is calibrated against the
+       SPRD system counter (SYSCNT @ 0x40230000, 1 kHz, SYS_CNT0 = +0x04).
+    3. If even SYSCNT is not ticking, uses a conservative fixed loop count
+       (always errs on the "wait too long" side, never too short).
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
-
 **/
 
 #include <Base.h>
@@ -13,16 +23,173 @@
 #include <Library/TimerLib.h>
 #include <Library/DebugLib.h>
 #include <Library/PcdLib.h>
+#include <Library/IoLib.h>
 #include <Library/ArmGenericTimerCounterLib.h>
 
-#define TICKS_PER_MICRO_SEC  (PcdGet32 (PcdArmArchTimerFreqInHz)/1000000U)
+#define SPRD_SYSCNT_CNT0         0x40230004UL   // 1 kHz free running counter
+#define SYSCNT_FREQ_HZ           1000U
 
-// Select appropriate multiply function for platform architecture.
-#ifdef MDE_CPU_ARM
-#define MULT_U64_X_N  MultU64x32
-#else
-#define MULT_U64_X_N  MultU64x64
-#endif
+// Worst case CPU clock of the Shark Cortex-A7 is ~1.5 GHz and one iteration
+// of the spin loop takes at least one cycle: 1500 iterations >= 1 us.
+#define FALLBACK_LOOPS_PER_US    1500U
+
+STATIC BOOLEAN  mInitialized   = FALSE;
+STATIC BOOLEAN  mUseArchTimer  = FALSE;
+STATIC UINT32   mLoopsPerUs    = FALLBACK_LOOPS_PER_US;
+STATIC BOOLEAN  mSysCntAlive   = FALSE;
+
+STATIC
+VOID
+SpinLoops (
+  IN UINT32  Count
+  )
+{
+  while (Count-- != 0) {
+    __asm__ __volatile__ ("" ::: "memory");
+  }
+}
+
+STATIC
+UINT32
+ReadSysCnt (
+  VOID
+  )
+{
+  UINT32  A;
+  UINT32  B;
+
+  //
+  // The counter is clocked by a slow clock and is read asynchronously from
+  // the AP clock domain, so make sure that two consecutive reads agree.
+  //
+  do {
+    A = MmioRead32 (SPRD_SYSCNT_CNT0);
+    B = MmioRead32 (SPRD_SYSCNT_CNT0);
+  } while (A != B);
+
+  return B;
+}
+
+STATIC
+VOID
+CalibrateAgainstSysCnt (
+  VOID
+  )
+{
+  UINT32  Try;
+  UINT32  Start;
+  UINT32  Loops;
+  UINT32  Best;
+  UINT32  Guard;
+
+  Best = 0;
+
+  for (Try = 0; Try < 3; Try++) {
+    //
+    // Align on a SYSCNT edge.
+    //
+    Start = ReadSysCnt ();
+    Guard = 0;
+    while (ReadSysCnt () == Start) {
+      SpinLoops (1000);
+      if (++Guard > 2000000) {
+        return;                      // SYSCNT is not ticking
+      }
+    }
+
+    //
+    // Count how many loop iterations fit in exactly one tick (1 ms).
+    //
+    Start = ReadSysCnt ();
+    Loops = 0;
+    while (ReadSysCnt () == Start) {
+      SpinLoops (1000);
+      Loops += 1000;
+      if (Loops > 0x40000000U) {
+        return;
+      }
+    }
+
+    //
+    // An interrupt or cache miss can only make us count fewer iterations,
+    // so the maximum is the least perturbed measurement.
+    //
+    if (Loops > Best) {
+      Best = Loops;
+    }
+  }
+
+  mSysCntAlive = TRUE;
+  mLoopsPerUs  = Best / 1000U;
+  if (mLoopsPerUs == 0) {
+    mLoopsPerUs = 1;
+  }
+}
+
+STATIC
+VOID
+TimerInit (
+  VOID
+  )
+{
+  UINT64  C0;
+  UINT64  C1;
+
+  if (mInitialized) {
+    return;
+  }
+
+  mInitialized = TRUE;
+
+  if (ArmIsArchTimerImplemented ()) {
+    //
+    // Only touch CNTFRQ when the bootloader left it at zero.
+    //
+    if ((ArmGenericTimerGetTimerFreq () == 0) &&
+        (PcdGet32 (PcdArmArchTimerFreqInHz) != 0) &&
+        ArmHasSecurityExtensions ())
+    {
+      ArmGenericTimerSetTimerFreq (PcdGet32 (PcdArmArchTimerFreqInHz));
+    }
+
+    //
+    // Prove that the counter really ticks.
+    //
+    C0 = ArmGenericTimerGetSystemCount ();
+    SpinLoops (20000);
+    C1 = ArmGenericTimerGetSystemCount ();
+
+    if ((C1 != C0) &&
+        ((ArmGenericTimerGetTimerFreq () != 0) ||
+         (PcdGet32 (PcdArmArchTimerFreqInHz) != 0)))
+    {
+      mUseArchTimer = TRUE;
+      return;
+    }
+  }
+
+  CalibrateAgainstSysCnt ();
+}
+
+STATIC
+UINT32
+GetPlatformTimerFreq (
+  VOID
+  )
+{
+  UINT32  Freq;
+
+  if (!mUseArchTimer) {
+    return SYSCNT_FREQ_HZ;
+  }
+
+  Freq = PcdGet32 (PcdArmArchTimerFreqInHz);
+  if (Freq == 0) {
+    Freq = (UINT32)ArmGenericTimerGetTimerFreq ();
+  }
+
+  return Freq;
+}
 
 RETURN_STATUS
 EFIAPI
@@ -30,80 +197,12 @@ TimerConstructor (
   VOID
   )
 {
-  //
-  // Check if the ARM Generic Timer Extension is implemented.
-  //
-  if (ArmIsArchTimerImplemented ()) {
-    //
-    // Check if Architectural Timer frequency is pre-determined by the platform
-    // (ie. nonzero).
-    //
-    if (PcdGet32 (PcdArmArchTimerFreqInHz) != 0) {
-      //
-      // Check if ticks/uS is not 0. The Architectural timer runs at constant
-      // frequency, irrespective of CPU frequency. According to Generic Timer
-      // Ref manual, lower bound of the frequency is in the range of 1-10MHz.
-      //
-      ASSERT (TICKS_PER_MICRO_SEC);
-
- #ifdef MDE_CPU_ARM
-      //
-      // Only set the frequency for ARMv7. We expect the secure firmware to
-      // have already done it.
-      // If the security extension is not implemented, set Timer Frequency
-      // here.
-      //
-      if (ArmHasSecurityExtensions ()) {
-        ArmGenericTimerSetTimerFreq (PcdGet32 (PcdArmArchTimerFreqInHz));
-      }
-
- #endif
-    }
-
-    //
-    // Architectural Timer Frequency must be set in Secure privileged
-    // mode (if secure extension is supported).
-    // If the reset value (0) is returned, just ASSERT.
-    //
-    ASSERT (ArmGenericTimerGetTimerFreq () != 0);
-  } else {
-    DEBUG ((DEBUG_ERROR, "ARM Architectural Timer is not available in the CPU, hence this library cannot be used.\n"));
-    ASSERT (0);
-  }
-
+  TimerInit ();
   return RETURN_SUCCESS;
 }
 
 /**
-  A local utility function that returns the PCD value, if specified.
-  Otherwise it defaults to ArmGenericTimerGetTimerFreq.
-
-  @return The timer frequency.
-
-**/
-STATIC
-UINTN
-EFIAPI
-GetPlatformTimerFreq (
-  )
-{
-  UINTN  TimerFreq;
-
-  TimerFreq = PcdGet32 (PcdArmArchTimerFreqInHz);
-  if (TimerFreq == 0) {
-    TimerFreq = ArmGenericTimerGetTimerFreq ();
-  }
-
-  return TimerFreq;
-}
-
-/**
   Stalls the CPU for the number of microseconds specified by MicroSeconds.
-
-  @param  MicroSeconds  The minimum number of microseconds to delay.
-
-  @return The value of MicroSeconds input.
-
 **/
 UINTN
 EFIAPI
@@ -111,28 +210,31 @@ MicroSecondDelay (
   IN      UINTN  MicroSeconds
   )
 {
-  UINT64  TimerTicks64;
-  UINT64  SystemCounterVal;
+  UINT64  Ticks;
+  UINT64  Now;
+  UINT64  Loops;
 
-  // Calculate counter ticks that represent requested delay:
-  //  = MicroSeconds x TICKS_PER_MICRO_SEC
-  //  = MicroSeconds x Frequency.10^-6
-  TimerTicks64 = DivU64x32 (
-                   MULT_U64_X_N (
-                     MicroSeconds,
-                     GetPlatformTimerFreq ()
-                     ),
-                   1000000U
-                   );
+  TimerInit ();
 
-  // Read System Counter value
-  SystemCounterVal = ArmGenericTimerGetSystemCount ();
+  if (mUseArchTimer) {
+    Ticks = DivU64x32 (
+              MultU64x32 ((UINT64)MicroSeconds, GetPlatformTimerFreq ()),
+              1000000U
+              );
+    Now    = ArmGenericTimerGetSystemCount ();
+    Ticks += Now;
+    while (Now < Ticks) {
+      Now = ArmGenericTimerGetSystemCount ();
+    }
 
-  TimerTicks64 += SystemCounterVal;
+    return MicroSeconds;
+  }
 
-  // Wait until delay count expires.
-  while (SystemCounterVal < TimerTicks64) {
-    SystemCounterVal = ArmGenericTimerGetSystemCount ();
+  Loops = MultU64x32 ((UINT64)MicroSeconds, mLoopsPerUs);
+  while (Loops > 0) {
+    UINT32  Chunk = (Loops > 0x10000000ULL) ? 0x10000000U : (UINT32)Loops;
+    SpinLoops (Chunk);
+    Loops -= Chunk;
   }
 
   return MicroSeconds;
@@ -140,26 +242,15 @@ MicroSecondDelay (
 
 /**
   Stalls the CPU for at least the given number of nanoseconds.
-
-  Stalls the CPU for the number of nanoseconds specified by NanoSeconds.
-
-  When the timer frequency is 1MHz, each tick corresponds to 1 microsecond.
-  Therefore, the nanosecond delay will be rounded up to the nearest 1 microsecond.
-
-  @param  NanoSeconds The minimum number of nanoseconds to delay.
-
-  @return The value of NanoSeconds inputted.
-
 **/
 UINTN
 EFIAPI
 NanoSecondDelay (
-  IN  UINTN  NanoSeconds
+  IN      UINTN  NanoSeconds
   )
 {
   UINTN  MicroSeconds;
 
-  // Round up to 1us Tick Number
   MicroSeconds  = NanoSeconds / 1000;
   MicroSeconds += ((NanoSeconds % 1000) == 0) ? 0 : 1;
 
@@ -170,14 +261,6 @@ NanoSecondDelay (
 
 /**
   Retrieves the current value of a 64-bit free running performance counter.
-
-  The counter can either count up by 1 or count down by 1. If the physical
-  performance counter counts by a larger increment, then the counter values
-  must be translated. The properties of the counter can be retrieved from
-  GetPerformanceCounterProperties().
-
-  @return The current value of the free running performance counter.
-
 **/
 UINT64
 EFIAPI
@@ -185,33 +268,24 @@ GetPerformanceCounter (
   VOID
   )
 {
-  // Just return the value of system count
-  return ArmGenericTimerGetSystemCount ();
+  TimerInit ();
+
+  if (mUseArchTimer) {
+    return ArmGenericTimerGetSystemCount ();
+  }
+
+  if (mSysCntAlive) {
+    return ReadSysCnt ();
+  }
+
+  //
+  // No usable hardware counter: return a monotonic software counter so that
+  // callers computing deltas never see time going backwards.
+  //
+  STATIC UINT64  SoftCounter = 0;
+  return ++SoftCounter;
 }
 
-/**
-  Retrieves the 64-bit frequency in Hz and the range of performance counter
-  values.
-
-  If StartValue is not NULL, then the value that the performance counter starts
-  with immediately after is it rolls over is returned in StartValue. If
-  EndValue is not NULL, then the value that the performance counter end with
-  immediately before it rolls over is returned in EndValue. The 64-bit
-  frequency of the performance counter in Hz is always returned. If StartValue
-  is less than EndValue, then the performance counter counts up. If StartValue
-  is greater than EndValue, then the performance counter counts down. For
-  example, a 64-bit free running counter that counts up would have a StartValue
-  of 0 and an EndValue of 0xFFFFFFFFFFFFFFFF. A 24-bit free running counter
-  that counts down would have a StartValue of 0xFFFFFF and an EndValue of 0.
-
-  @param  StartValue  The value the performance counter starts with when it
-                      rolls over.
-  @param  EndValue    The value that the performance counter ends with before
-                      it rolls over.
-
-  @return The frequency in Hz.
-
-**/
 UINT64
 EFIAPI
 GetPerformanceCounterProperties (
@@ -219,30 +293,19 @@ GetPerformanceCounterProperties (
   OUT      UINT64  *EndValue     OPTIONAL
   )
 {
+  TimerInit ();
+
   if (StartValue != NULL) {
-    // Timer starts at 0
-    *StartValue = (UINT64)0ULL;
+    *StartValue = 0ULL;
   }
 
   if (EndValue != NULL) {
-    // Timer counts up.
-    *EndValue = 0xFFFFFFFFFFFFFFFFUL;
+    *EndValue = mUseArchTimer ? 0xFFFFFFFFFFFFFFFFULL : 0xFFFFFFFFULL;
   }
 
-  return (UINT64)ArmGenericTimerGetTimerFreq ();
+  return (UINT64)GetPlatformTimerFreq ();
 }
 
-/**
-  Converts elapsed ticks of performance counter to time in nanoseconds.
-
-  This function converts the elapsed ticks of running performance counter to
-  time value in unit of nanoseconds.
-
-  @param  Ticks     The number of elapsed ticks of running performance counter.
-
-  @return The elapsed time in nanoseconds.
-
-**/
 UINT64
 EFIAPI
 GetTimeInNanoSecond (
@@ -253,30 +316,16 @@ GetTimeInNanoSecond (
   UINT32  Remainder;
   UINT32  TimerFreq;
 
+  TimerInit ();
   TimerFreq = GetPlatformTimerFreq ();
-  //
-  //          Ticks
-  // Time = --------- x 1,000,000,000
-  //        Frequency
-  //
-  NanoSeconds = MULT_U64_X_N (
-                  DivU64x32Remainder (
-                    Ticks,
-                    TimerFreq,
-                    &Remainder
-                    ),
+
+  NanoSeconds = MultU64x32 (
+                  DivU64x32Remainder (Ticks, TimerFreq, &Remainder),
                   1000000000U
                   );
 
-  //
-  // Frequency < 0x100000000, so Remainder < 0x100000000, then (Remainder * 1,000,000,000)
-  // will not overflow 64-bit.
-  //
   NanoSeconds += DivU64x32 (
-                   MULT_U64_X_N (
-                     (UINT64)Remainder,
-                     1000000000U
-                     ),
+                   MultU64x32 ((UINT64)Remainder, 1000000000U),
                    TimerFreq
                    );
 

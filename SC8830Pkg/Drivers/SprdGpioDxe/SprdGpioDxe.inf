@@ -10,33 +10,22 @@
   SprdGpioDxe.c
 
 [Packages]
-  ArmPkg/ArmPkg.dec
-  ArmPlatformPkg/ArmPlatformPkg.dec
   MdePkg/MdePkg.dec
-  MdeModulePkg/MdeModulePkg.dec
-  EmbeddedPkg/EmbeddedPkg.dec
   SC8830Pkg/SC8830Pkg.dec
 
 [LibraryClasses]
   PcdLib
-  UefiLib
   UefiDriverEntryPoint
-  MemoryAllocationLib
-  BaseMemoryLib
   IoLib
-  ArmLib
   BaseLib
   DebugLib
   UefiBootServicesTableLib
 
-[Guids]
-
 [Protocols]
-  gHardwareInterruptProtocolGuid
   gSprdGpioProtocolGuid
 
 [Pcd]
   gSC8830PkgTokenSpaceGuid.GpioBase
 
-[depex]
- TRUE
+[Depex]
+  TRUE

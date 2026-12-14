@@ -49,14 +49,14 @@
 #define BIT_30              0x40000000
 #define BIT_31              0x80000000
 #define EMMC 0
-#define SPRD_EMMC_BASE 0xF511C000
+#define SPRD_EMMC_BASE 0x20600000   /* physical (0xF511C000 is Linux's VA) */
 #define REG_AP_CLK_EMMC_CFG (0x71200000 + 0x0054)
-#define REG_AP_APB_APB_EB 0x71300000
+#define REG_AP_APB_APB_EB 0x20D00000   /* AP AHB_EB (DTS clk_emmc: 0x20d00000 bit 11) */
 #define BIT_AP_APB_EMMC_EB BIT_11
-#define REG_AP_APB_APB_RST (0x71300000 + 0x0004)
+#define REG_AP_APB_APB_RST (0x20D00000 + 0x0004) /* AP AHB_SOFT_RST */
 #define BIT_AP_APB_EMMC_SOFT_RST                            BIT_14
-#define REG_AON_APB_CGM_CLK_TOP_REG1 (0x402D0000 + 0x00C0)
-#define BIT_EMMC_SLOT_SEL                          BIT_17
+#define REG_AON_APB_CGM_CLK_TOP_REG1 0   /* slot select only exists on newer SoCs; do not poke PMU regs */
+#define BIT_EMMC_SLOT_SEL                          0
 //#include "mmc_p.h"
 
 //

@@ -654,7 +654,13 @@ InitI2CDriver (
   DEBUG((EFI_D_INFO, "SprdI2CDxe: Initializing Spreadtrum I2C Driver\n"));
   I2C_Init(0);
 
-  Status = gBS->InstallMultipleProtocolInterfaces(&Handle, &gSprdI2cProtocolGuid, NULL);
+  //
+  // The list must be (Guid, Interface) pairs terminated by NULL.  The old call
+  // passed (Guid, NULL) with no terminator, so the core read garbage varargs
+  // and took a Data Abort inside InstallMultipleProtocolInterfaces.
+  //
+  STATIC UINTN  mI2cMarker = 1;
+  Status = gBS->InstallMultipleProtocolInterfaces(&Handle, &gSprdI2cProtocolGuid, &mI2cMarker, NULL);
   ASSERT_EFI_ERROR(Status);
 
   return EFI_SUCCESS;

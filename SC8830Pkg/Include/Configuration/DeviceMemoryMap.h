@@ -65,25 +65,24 @@ static ARM_MEMORY_REGION_DESCRIPTOR_EX gDeviceMemoryDescriptorEx[] = {
 {0x80C40000, 0x00010000, "CPU Vectors",      AddMem, SYS_MEM, SYS_MEM_CAP, BsCode, WRITE_BACK},
 {0x80024000, 0x001DC000, "HLOS 1",           AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
 {0x80200000, 0x00200000, "UEFI FD",          AddMem, SYS_MEM, SYS_MEM_CAP, BsCode, WRITE_BACK},
-{0x80D00000, 0x0F3B0000, "HLOS 2",           AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
+// The DXE heap MUST end below SMEM (0x87800000).  It used to be 0x0F3B0000 bytes
+// long, which swallowed SMEM and the modem carve-out (0x88000000, 0x1C00000) that
+// the DTS lists in /memreserve/.
+{0x80D00000, 0x06B00000, "HLOS 2",           AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
 {0x87800000, 0x00240000, "SMEM",             AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED},
 {0x87A40000, 0x00020000, "HLOS 3",           AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
-{0x9eef4000, 0x00708000, "Display Reserved", AddMem, MEM_RES, WRITE_THROUGH, MaxMem, WRITE_THROUGH},
+{0x9eef4000, 0x00708000, "Display Reserved", AddMem, MEM_RES, WRITE_THROUGH, Reserv, WRITE_THROUGH},
 
 //------------- Register Regions ----------
-{0x12001000, 0x00001000, "GIC Distributor",     AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
-{0x12002000, 0x00001000, "GIC Redistributors",  AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
-{0xF536A000, 0x00001000, "I2C 0",  			    AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
-{0xF536C000, 0x00001000, "I2C 1",  			 	AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
-{0xF5370000, 0x00001000, "I2C 2",  			 	AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
-{0xF5372000, 0x00001000, "I2C 3",  			 	AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
-{0xf5208000, 0x00001000, "Keypad",          	AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
-{0xF5220000, 0x00001000, "GPIO",  		 	    AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
-{0xF5224000, 0x00001000, "PinCtrl",          	AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
-{0xF5112000, 0x00004000, "DMA",  		 	    AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
-{0xF511C000, 0x00001000, "SDHCI 0",  		 	AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
-{0xF5117000, 0x00001000, "SDHCI 1",  		 	AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
-{0xF5118000, 0x00001000, "SDHCI 2",  		 	AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
+// !!! These are PHYSICAL addresses (the same ones the bootloader uses with the MMU
+// off).  The 0xF5xxxxxx values that appear in the Linux DTS are the kernel's own
+// *virtual* static IO mapping (see reg.h for the VA <-> PA table) and do not exist
+// on the bus, so every access to them used to fault or return garbage.
+// Whole 1 MB sections are mapped so no peripheral block can be missed.
+{0x12000000, 0x00100000, "GIC",                    AddDev, MMAP_IO, UNCACHEABLE, MmIO,   DEVICE},
+{0x20000000, 0x01000000, "AHB Peripherals", AddDev, MMAP_IO, UNCACHEABLE, MmIO, DEVICE},
+{0x40000000, 0x00400000, "AON/APB Peripherals", AddDev, MMAP_IO, UNCACHEABLE, MmIO, DEVICE},
+{0x70000000, 0x01400000, "APB Peripherals", AddDev, MMAP_IO, UNCACHEABLE, MmIO, DEVICE},
 
 //------------- Terminator for MMU ----------
 {0, 0, "Terminator", 0, 0, 0, 0, 0}

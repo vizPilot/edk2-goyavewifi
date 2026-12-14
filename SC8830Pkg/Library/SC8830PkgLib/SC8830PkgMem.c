@@ -51,40 +51,42 @@ ArmPlatformGetVirtualMemoryMap (
   IN ARM_MEMORY_REGION_DESCRIPTOR** VirtualMemoryMap
   )
 {
-  //TO-DO:ADD MEMORY MAP HERE
-    PARM_MEMORY_REGION_DESCRIPTOR_EX MemoryDescriptorEx = gDeviceMemoryDescriptorEx;
-    ARM_MEMORY_REGION_DESCRIPTOR MemoryDescriptor[MAX_ARM_MEMORY_REGION_DESCRIPTOR_COUNT];
-    UINTN Index = 0;
+  //
+  // Must be static: the caller keeps using the pointer after this function
+  // returns (it used to point at a stack array).
+  //
+  STATIC ARM_MEMORY_REGION_DESCRIPTOR  MemoryDescriptor[MAX_ARM_MEMORY_REGION_DESCRIPTOR_COUNT];
+  PARM_MEMORY_REGION_DESCRIPTOR_EX     MemoryDescriptorEx = gDeviceMemoryDescriptorEx;
+  UINTN                                Index = 0;
 
-    // Run through each memory descriptor
-    while (MemoryDescriptorEx->Address != (EFI_PHYSICAL_ADDRESS)0xFFFFFFFF)
+  //
+  // The table is terminated by an entry with Length == 0 (it used to be
+  // compared against Address == 0xFFFFFFFF, which never happens, so the loop
+  // ran off the end of the table).
+  //
+  while (MemoryDescriptorEx->Length != 0) {
+    ASSERT (Index < (MAX_ARM_MEMORY_REGION_DESCRIPTOR_COUNT - 1));
+
+    if ((MemoryDescriptorEx->HobOption == AddMem) ||
+        (MemoryDescriptorEx->HobOption == AddDev))
     {
-        switch (MemoryDescriptorEx->HobOption)
-        {
-            case AddMem:
-			case AddDev:
-                AddHob(MemoryDescriptorEx);
-                break;
-            case NoHob:
-            default:
-                goto update;
-        }
-
-    update:
-        ASSERT(Index < MAX_ARM_MEMORY_REGION_DESCRIPTOR_COUNT);
-
-        MemoryDescriptor[Index].PhysicalBase = MemoryDescriptorEx->Address;
-        MemoryDescriptor[Index].VirtualBase = MemoryDescriptorEx->Address;
-        MemoryDescriptor[Index].Length = MemoryDescriptorEx->Length;
-		MemoryDescriptor[Index].Attributes = MemoryDescriptorEx->ArmAttributes;
-
-        Index++;
-        MemoryDescriptorEx++;
+      AddHob (MemoryDescriptorEx);
     }
 
-    // Last one (terminator)
-    ASSERT(Index < MAX_ARM_MEMORY_REGION_DESCRIPTOR_COUNT);
+    MemoryDescriptor[Index].PhysicalBase = MemoryDescriptorEx->Address;
+    MemoryDescriptor[Index].VirtualBase  = MemoryDescriptorEx->Address;
+    MemoryDescriptor[Index].Length       = MemoryDescriptorEx->Length;
+    MemoryDescriptor[Index].Attributes   = MemoryDescriptorEx->ArmAttributes;
 
-    *VirtualMemoryMap = MemoryDescriptor;
-  //ASSERT(0);
+    Index++;
+    MemoryDescriptorEx++;
+  }
+
+  // Terminator
+  MemoryDescriptor[Index].PhysicalBase = 0;
+  MemoryDescriptor[Index].VirtualBase  = 0;
+  MemoryDescriptor[Index].Length       = 0;
+  MemoryDescriptor[Index].Attributes   = 0;
+
+  *VirtualMemoryMap = MemoryDescriptor;
 }

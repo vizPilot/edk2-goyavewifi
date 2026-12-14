@@ -18,7 +18,7 @@
   gEmbeddedTokenSpaceGuid.PcdPrePiStackBase|0x80C00000
   gEmbeddedTokenSpaceGuid.PcdPrePiStackSize|0x00040000      # 256K stack
   gSC8830PkgTokenSpaceGuid.PcdUefiMemPoolBase|0x80D00000         # DXE Heap base address
-  gSC8830PkgTokenSpaceGuid.PcdUefiMemPoolSize|0x0F3B0000         # UefiMemorySize, DXE heap size
+  gSC8830PkgTokenSpaceGuid.PcdUefiMemPoolSize|0x06B00000         # DXE heap: must end before SMEM @0x87800000
   gArmTokenSpaceGuid.PcdCpuVectorBaseAddress|0x80C40000
 
   # Framebuffer (1024x600)
@@ -29,4 +29,4 @@
   gSC8830PkgTokenSpaceGuid.PcdMipiFrameBufferVisibleHeight|600
   gSC8830PkgTokenSpaceGuid.PcdMipiFrameBufferPixelBpp|16
 
-  gSC8830PkgTokenSpaceGuid.GpioBase|0xf5224000
+  gSC8830PkgTokenSpaceGuid.GpioBase|0x40280000

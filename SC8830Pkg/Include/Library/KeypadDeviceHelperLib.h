@@ -51,9 +51,9 @@ STATIC inline VOID KeySetState(UINT16 ScanCode, CHAR16 UnicodeChar, BOOLEAN Valu
 
   if (UnicodeChar && UnicodeChar<MAX_UNCODE_CHAR) {
     if (Value)
-      BitmapSet(gBitmapUnicodeChars, ScanCode);
+      BitmapSet(gBitmapUnicodeChars, UnicodeChar);
     else
-      BitmapClear(gBitmapUnicodeChars, ScanCode);
+      BitmapClear(gBitmapUnicodeChars, UnicodeChar);
   }
 }
 
@@ -65,7 +65,7 @@ STATIC inline BOOLEAN KeyGetState(UINT16 ScanCode, CHAR16 UnicodeChar)
   }
 
   if (UnicodeChar && UnicodeChar<MAX_UNCODE_CHAR) {
-    if (!BitmapTest(gBitmapUnicodeChars, ScanCode))
+    if (!BitmapTest(gBitmapUnicodeChars, UnicodeChar))
       return FALSE;
   }
 

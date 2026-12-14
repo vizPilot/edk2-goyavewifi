@@ -1,135 +1,162 @@
 /*
- * Copyright (C) 2024-2025 viZPilot.
- * Based on the open source driver from edk2-exynos9830 by halal-beef, the key reading code from the uniLoader fork by BotchedRPR and GPIO code from linux kernel by Thunderoar
+ * SPRD (Spreadtrum SC8830 "Shark") digital-die GPIO controller driver.
+ *
+ * Register layout (from the Linux sprd d-gpio driver, 16 pins per bank):
+ *   bank base = GPIO_BASE + (gpio >> 4) * 0x80
+ *   +0x00 DATA  +0x04 DMSK  +0x08 DIR  +0x28 INEN
+ * DATA can only be read/written for pins whose DMSK bit is 1.
+ *
+ * Previous version read/wrote GPIO_BASE directly with the pin number used as
+ * a *bit shift* (undefined for pins >= 32) and used a virtual address.
  */
 
 #include <Uefi.h>
 
 #include <Library/BaseLib.h>
-#include <Library/MemoryAllocationLib.h>
 #include <Library/DebugLib.h>
 #include <Library/IoLib.h>
-#include <Library/DebugLib.h>
 #include <Library/PcdLib.h>
 #include <Library/UefiBootServicesTableLib.h>
-#include <Library/BaseMemoryLib.h>
 
-#include <Protocol/HardwareInterrupt.h>
 #include <Protocol/SprdGpio.h>
 
-#include "SprdGpio.h"
+#define GPIO_GROUP_OFFSET  0x80
 
-/* 16 GPIO share a group of registers */
-#define	GPIO_GROUP_NR		(16)
-#define GPIO_GROUP_MASK		(0xFFFF)
+#define REG_GPIO_DATA      0x0000
+#define REG_GPIO_DMSK      0x0004
+#define REG_GPIO_DIR       0x0008
+#define REG_GPIO_INEN      0x0028
 
-#define	GPIO_GROUP_OFFSET	(0x80)
-#define	ANA_GPIO_GROUP_OFFSET	(0x40)
-
-/* registers definitions for GPIO controller */
-#define REG_GPIO_DATA		(0x0000)
-#define REG_GPIO_DMSK		(0x0004)
-#define REG_GPIO_DIR		(0x0008)	/* only for gpio */
-#define REG_GPIO_IS		(0x000c)	/* only for gpio */
-#define REG_GPIO_IBE		(0x0010)	/* only for gpio */
-#define REG_GPIO_IEV		(0x0014)
-#define REG_GPIO_IE		(0x0018)
-#define REG_GPIO_RIS		(0x001c)
-#define REG_GPIO_MIS		(0x0020)
-#define REG_GPIO_IC		(0x0024)
-#define REG_GPIO_INEN		(0x0028)	/* only for gpio */
-
-/* 8 EIC share a group of registers */
-#define	EIC_GROUP_NR		(8)
-#define EIC_GROUP_MASK		(0xFF)
-
-/* registers definitions for EIC controller */
-#define REG_EIC_DATA		REG_GPIO_DATA
-#define REG_EIC_DMSK		REG_GPIO_DMSK
-#define REG_EIC_IEV		REG_GPIO_IEV
-#define REG_EIC_IE		REG_GPIO_IE
-#define REG_EIC_RIS		REG_GPIO_RIS
-#define REG_EIC_MIS		REG_GPIO_MIS
-#define REG_EIC_IC		REG_GPIO_IC
-#define REG_EIC_TRIG		(0x0028)	/* only for eic */
-#define REG_EIC_0CTRL		(0x0040)
-#define REG_EIC_1CTRL		(0x0044)
-#define REG_EIC_2CTRL		(0x0048)
-#define REG_EIC_3CTRL		(0x004c)
-#define REG_EIC_4CTRL		(0x0050)
-#define REG_EIC_5CTRL		(0x0054)
-#define REG_EIC_6CTRL		(0x0058)
-#define REG_EIC_7CTRL		(0x005c)
-#define REG_EIC_DUMMYCTRL	(0x0000)
-
-/* bits definitions for register REG_EIC_DUMMYCTRL */
-#define BIT_FORCE_CLK_DBNC	BIT(15)
-#define BIT_EIC_DBNC_EN		BIT(14)
-#define SHIFT_EIC_DBNC_CNT	(0)
-#define MASK_EIC_DBNC_CNT	(0xFFF)
-#define BITS_EIC_DBNC_CNT(_x_)	((_x) & 0xFFF)
-
-#define GPIO_INVALID_ID 0xffff
-#define INVALID_REG		(~(UINT32)0)
-
-UINT32 GpioBase = FixedPcdGet32(GpioBase);
-
-UINT32
-GpioGet(UINT32 GpioNumber)
+STATIC
+UINTN
+GpioBank (
+  IN UINT32  Gpio
+  )
 {
-    UINT32 val = -1;
+  return (UINTN)FixedPcdGet32 (GpioBase) + (UINTN)(Gpio >> 4) * GPIO_GROUP_OFFSET;
+}
 
-    val = (MmioRead32(GpioBase) >> GpioNumber) & 0x1;
+STATIC
+VOID
+GpioUpdate (
+  IN UINTN   Reg,
+  IN UINT32  Mask,
+  IN BOOLEAN Set
+  )
+{
+  UINT32  V;
 
-    if(val == -1) DEBUG((EFI_D_ERROR, "Error Reading GPIO\n"));
+  V = MmioRead32 (Reg);
+  if (Set) {
+    V |= Mask;
+  } else {
+    V &= ~Mask;
+  }
 
-    return val;
+  MmioWrite32 (Reg, V);
 }
 
 UINT32
-GpioSet(UINT32 Offset)
+EFIAPI
+GpioGet (
+  IN UINT32  GpioNumber
+  )
 {
-    UINT32 val = -1;
+  UINTN   Bank;
+  UINT32  Mask;
 
-    MmioWrite32(GpioBase, REG_GPIO_DATA);
+  if (GpioNumber >= SPRD_D_GPIO_COUNT) {
+    return 0xFFFFFFFF;
+  }
 
-    if(val == -1) DEBUG((EFI_D_ERROR, "Error Writing GPIO\n"));
+  Bank = GpioBank (GpioNumber);
+  Mask = 1U << (GpioNumber & 0xF);
 
-    return val;
+  // DATA only reflects pins whose DMSK bit is set.
+  GpioUpdate (Bank + REG_GPIO_DMSK, Mask, TRUE);
+
+  return (MmioRead32 (Bank + REG_GPIO_DATA) & Mask) ? 1 : 0;
+}
+
+UINT32
+EFIAPI
+GpioSetDirection (
+  IN UINT32  GpioNumber,
+  IN UINT32  Direction
+  )
+{
+  UINTN   Bank;
+  UINT32  Mask;
+
+  if (GpioNumber >= SPRD_D_GPIO_COUNT) {
+    return 1;
+  }
+
+  Bank = GpioBank (GpioNumber);
+  Mask = 1U << (GpioNumber & 0xF);
+
+  GpioUpdate (Bank + REG_GPIO_DMSK, Mask, TRUE);
+
+  if (Direction == GPIO_OUTPUT) {
+    GpioUpdate (Bank + REG_GPIO_INEN, Mask, FALSE);
+    GpioUpdate (Bank + REG_GPIO_DIR,  Mask, TRUE);
+  } else {
+    GpioUpdate (Bank + REG_GPIO_DIR,  Mask, FALSE);
+    GpioUpdate (Bank + REG_GPIO_INEN, Mask, TRUE);
+  }
+
+  return 0;
+}
+
+UINT32
+EFIAPI
+GpioSet (
+  IN UINT32  GpioNumber,
+  IN UINT32  Value
+  )
+{
+  UINTN   Bank;
+  UINT32  Mask;
+
+  if (GpioNumber >= SPRD_D_GPIO_COUNT) {
+    return 1;
+  }
+
+  Bank = GpioBank (GpioNumber);
+  Mask = 1U << (GpioNumber & 0xF);
+
+  GpioUpdate (Bank + REG_GPIO_DMSK, Mask, TRUE);
+  GpioUpdate (Bank + REG_GPIO_DATA, Mask, Value != 0);
+  GpioUpdate (Bank + REG_GPIO_DIR,  Mask, TRUE);
+
+  return 0;
 }
 
 SPRD_GPIO  gSprdGpio = {
   GpioGet,
-  GpioSet
+  GpioSet,
+  GpioSetDirection
 };
 
 EFI_STATUS
 EFIAPI
-SprdGpioDxeInitialize(
-	IN EFI_HANDLE         ImageHandle,
-	IN EFI_SYSTEM_TABLE   *SystemTable
-)
+SprdGpioDxeInitialize (
+  IN EFI_HANDLE        ImageHandle,
+  IN EFI_SYSTEM_TABLE  *SystemTable
+  )
 {
-  EFI_STATUS  Status = EFI_SUCCESS;
+  EFI_STATUS  Status;
   EFI_HANDLE  Handle = NULL;
 
-  DEBUG((EFI_D_INFO, "SprdGpioDxe: Initializing Spreadtrum GPIO Driver\n"));
+  DEBUG ((DEBUG_INFO, "SprdGpioDxe: Initializing Spreadtrum GPIO Driver\n"));
 
-  //
-  // Make sure the Spreadtrum Gpio protocol has not been installed in the system yet.
-  //
-  ASSERT_PROTOCOL_ALREADY_INSTALLED (NULL, &gSprdGpioProtocolGuid);
-
-  // Install the GPIO Protocol onto a new handle
   Status = gBS->InstallMultipleProtocolInterfaces (
                   &Handle,
                   &gSprdGpioProtocolGuid,
                   &gSprdGpio,
                   NULL
                   );
-  if (EFI_ERROR (Status)) {
-    Status = EFI_OUT_OF_RESOURCES;
-  }
+  ASSERT_EFI_ERROR (Status);
 
-	return Status;
+  return Status;
 }

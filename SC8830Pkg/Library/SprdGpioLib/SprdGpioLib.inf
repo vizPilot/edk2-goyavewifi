@@ -30,9 +30,11 @@
 [LibraryClasses]
   DebugLib
   IoLib
+  PcdLib
 
 [Protocols]
 
 [Guids]
 
 [Pcd]
+  gSC8830PkgTokenSpaceGuid.GpioBase

@@ -10,7 +10,7 @@
 
 #include <Protocol/HardwareInterrupt.h>
 
-#define SPRD_DMA_BASE    0xF5112000
+#define SPRD_DMA_BASE    0x20100000
 #define SPRD_DMA_SIZE	 0x4000
 
 #define SPRD_DMA_MAX     10

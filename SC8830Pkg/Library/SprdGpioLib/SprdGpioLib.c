@@ -1,59 +1,78 @@
+#include <Uefi.h>
 #include <Library/IoLib.h>
 #include <Library/DebugLib.h>
+#include <Library/PcdLib.h>
+#include <Library/SprdGpioLib.h>
 
-#define GPIO_BASE       0xF5220000
-#define GPIO_BANK_SIZE  0x100
-#define GPIO_OUT        0x00
-#define GPIO_OE         0x04
-#define GPIO_IN         0x08
+// SC8830 digital-die GPIO: 16 pins per 0x80 byte bank, see SprdGpioDxe.c
+#define GPIO_GROUP_OFFSET  0x80
+#define REG_GPIO_DATA      0x0000
+#define REG_GPIO_DMSK      0x0004
+#define REG_GPIO_DIR       0x0008
+#define REG_GPIO_INEN      0x0028
 
-#define GPIO_PER_BANK  32
+STATIC
+UINTN
+BankOf (
+  IN UINTN  GpioNum
+  )
+{
+  return (UINTN)FixedPcdGet32 (GpioBase) + (GpioNum >> 4) * GPIO_GROUP_OFFSET;
+}
+
+STATIC
+VOID
+Upd (
+  IN UINTN    Reg,
+  IN UINT32   Mask,
+  IN BOOLEAN  Set
+  )
+{
+  UINT32  V = MmioRead32 (Reg);
+
+  MmioWrite32 (Reg, Set ? (V | Mask) : (V & ~Mask));
+}
 
 VOID
 SprdGpioSetDirection (
-  IN UINTN GpioNum,
-  IN BOOLEAN Output
+  IN UINTN    GpioNum,
+  IN BOOLEAN  Output
   )
 {
-  UINTN Bank = GpioNum / 32;
-  UINTN Bit = GpioNum % 32;
-  UINTN Addr = GPIO_BASE + Bank * GPIO_BANK_SIZE + GPIO_OE;
+  UINTN   B = BankOf (GpioNum);
+  UINT32  M = 1U << (GpioNum & 0xF);
 
-  UINT32 Val = MmioRead32(Addr);
-  if (Output)
-    Val &= ~(1 << Bit); // 0 = output
-  else
-    Val |= (1 << Bit);  // 1 = input
-  MmioWrite32(Addr, Val);
+  Upd (B + REG_GPIO_DMSK, M, TRUE);
+  if (Output) {
+    Upd (B + REG_GPIO_INEN, M, FALSE);
+    Upd (B + REG_GPIO_DIR,  M, TRUE);
+  } else {
+    Upd (B + REG_GPIO_DIR,  M, FALSE);
+    Upd (B + REG_GPIO_INEN, M, TRUE);
+  }
 }
 
 VOID
 SprdGpioWrite (
-  IN UINTN GpioNum,
-  IN BOOLEAN Value
+  IN UINTN    GpioNum,
+  IN BOOLEAN  Value
   )
 {
-  UINTN Bank = GpioNum / 32;
-  UINTN Bit = GpioNum % 32;
-  UINTN Addr = GPIO_BASE + Bank * GPIO_BANK_SIZE + GPIO_OUT;
+  UINTN   B = BankOf (GpioNum);
+  UINT32  M = 1U << (GpioNum & 0xF);
 
-  UINT32 Val = MmioRead32(Addr);
-  if (Value)
-    Val |= (1 << Bit);
-  else
-    Val &= ~(1 << Bit);
-  MmioWrite32(Addr, Val);
+  Upd (B + REG_GPIO_DMSK, M, TRUE);
+  Upd (B + REG_GPIO_DATA, M, Value);
 }
 
 BOOLEAN
 SprdGpioRead (
-  IN UINTN GpioNum
+  IN UINTN  GpioNum
   )
 {
-  UINTN Bank = GpioNum / 32;
-  UINTN Bit = GpioNum % 32;
-  UINTN Addr = GPIO_BASE + Bank * GPIO_BANK_SIZE + GPIO_IN;
+  UINTN   B = BankOf (GpioNum);
+  UINT32  M = 1U << (GpioNum & 0xF);
 
-  UINT32 Val = MmioRead32(Addr);
-  return (Val & (1 << Bit)) != 0;
+  Upd (B + REG_GPIO_DMSK, M, TRUE);
+  return (MmioRead32 (B + REG_GPIO_DATA) & M) != 0;
 }
